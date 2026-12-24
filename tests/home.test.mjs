@@ -176,6 +176,16 @@ test('A refused command is not shown as sent', async () => {
   await controls.waitForFunction(() => /not sent|cannot be controlled/.test(document.getElementById('status').textContent));
 });
 
+test('A room that cannot be drawn does not say that it is open', async () => {
+  const room = await visitor(browser, small);
+  await room.route(/cdn\.jsdelivr\.net/, route => route.abort());
+  await room.goto(site.url + '/viewer.html');
+  await room.waitForFunction(() => /could not be drawn/.test(document.getElementById('state').textContent));
+  const controls = await openControls();
+  await sleep(1500);
+  await says(controls, 'No 3D room');
+});
+
 test('A wrong room code is explained on both pages', async () => {
   for (const file of ['viewer.html', 'control.html']) {
     const page = await visitor(browser, small);

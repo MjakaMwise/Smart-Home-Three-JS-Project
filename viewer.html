@@ -97,12 +97,13 @@
         phoneLink.href = phoneLink.textContent = link.href;
         document.getElementById('newRoom').value = newRoomCode();
 
-        let connected = false, everConnected = false, refused = false;
+        let connected = false, everConnected = false, refused = false, drawn = true;
         let latest = {};  // item -> { name, at }: the last command for each item
         const done = {};  // item -> time of the last command that was carried out
 
         function show() {
             state.textContent = !roomWorks ? `The room code "${room}" does not work. Use 4 to 40 letters, digits or hyphens.`
+                : !drawn ? 'The 3D room could not be drawn. Check your internet connection and reload the page, or try another browser or computer.'
                 : refused ? 'This room cannot be controlled at the moment.'
                 : connected ? `Room "${room}" is ready. Control it with your phone.`
                 : everConnected ? 'Not connected. Check your internet connection.'
@@ -158,8 +159,13 @@
             setInterval(() => { if (connected && !refused) announce(); }, 25000);
         }
 
-        if (roomWorks) connect();
-        else { show(); panel.open = true; }
+        if (!roomWorks) { show(); panel.open = true; }
+        // Only a room that people can see tells the phone that it is open
+        else window.addEventListener('load', () => {
+            drawn = Boolean(window.T);
+            if (drawn) connect();
+            else show();
+        });
     </script>
     <canvas id="c"></canvas>
     <details id="controls">
