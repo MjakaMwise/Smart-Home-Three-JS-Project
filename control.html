@@ -94,11 +94,14 @@
   white-space: nowrap;
         }
 
-        .control-btn:hover:enabled {
-            transform: translateY(-3px);
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-            color: white;
-            background: #000000;
+        /* Not on a touch screen: there it would stay after a tap */
+        @media (hover: hover) {
+            .control-btn:hover:enabled {
+                transform: translateY(-3px);
+                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+                color: white;
+                background: #000000;
+            }
         }
 
         .control-btn:active {

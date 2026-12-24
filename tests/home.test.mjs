@@ -203,4 +203,9 @@ test('On a phone every button is in reach', async () => {
     const box = await button.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.height >= 40);
   }
+  await tap(controls, 'fan', 'off');
+  await controls.waitForFunction(() => { // green, although the finger was just there
+    const color = name => getComputedStyle(document.querySelector(`[data-item=fan][data-name=${name}]`)).backgroundColor;
+    return color('off') === 'rgb(46, 125, 50)' && color('on') === 'rgb(255, 255, 255)';
+  }, null, { timeout: 5000 });
 });
