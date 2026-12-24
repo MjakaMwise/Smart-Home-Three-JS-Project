@@ -1,128 +1,77 @@
 # 3D House Control System
 
-A real-time 3D smart home visualization and control system built with Three.js and Firebase. Control house elements like curtains, fans, and lighting from any device with seamless synchronization.
+A 3D smart home in the browser, built with Three.js and Firebase. The computer shows the room, the phone controls it: curtains, fan, lamp, day and night, and the camera.
+
+Open it: https://mjakamwise.github.io/Smart-Home-Three-JS-Project/ (a computer gets the 3D room, a phone gets the control page)
 
 ## 🌟 Features
 
-### 3D Visualization
-- **Realistic 3D Environment**: Fully rendered sitting room with detailed models
-- **Multiple Camera Views**: Front, side, top, back, and custom setting views
-- **Day/Night Mode**: Toggle between day and night lighting with ambient adjustments
-- **Smooth Transitions**: Camera movements with easing animations
-
-### Interactive Controls
-- **Curtain Control**: Open/close three independent curtain systems
-- **Ceiling Fan**: Toggle on/off with speed control and acceleration
-- **Lighting System**: Toggle lamps with realistic spotlight and glow effects
-- **Real-time Sync**: Control from mobile device, see changes on desktop viewer
-
-### Smart Architecture
-- **Device Detection**: Automatic redirect to control panel (mobile) or viewer (desktop)
-- **Firebase Integration**: Real-time database for instant command propagation
-- **CSG Operations**: Advanced wall construction with window cutouts
-- **Shadow Mapping**: Realistic shadow rendering for all objects
+- **3D room** with six camera views and smooth movements between them
+- **Three curtains** that open and close
+- **Ceiling fan** with three speeds
+- **Lamp**, and day and night light
+- **Live control**: the phone says whether a 3D room is open, and when the room has carried out a command
+- **Keeps its state**: after a reload the room is as it was left
+- **Own rooms**: a room code in the address separates your room from those of others
 
 ## 🚀 Quick Start
 
-### Prerequisites
+There is nothing to install or build. Start a small web server in this folder:
+
+```bash
+python3 -m http.server 8000
 ```
-- Modern web browser (Chrome, Firefox, Edge, Safari)
-- Firebase account (for backend)
-- Local web server (for testing)
-```
 
-### Installation
+Open http://localhost:8000 on the computer. For a phone in the same Wi-Fi, use the network address of the computer instead of `localhost`, for example `http://192.168.1.20:8000`.
 
-1. **Clone/Download the project files**
-   ```bash
-   # Your project structure should look like:
-   project/
-   ├── index.html       # Device detector & router
-   ├── viewer.html      # 3D visualization (desktop)
-   ├── control.html     # Control panel (mobile)
-   └── models/          # 3D model files
-       ├── kiti.glb
-       ├── curtain.glb
-       ├── fan.glb
-       └── ...
-   ```
+The pages then use the database that is set in `firebase-config.js`.
 
-2. **Set up Firebase**
-   - Create a new Firebase project at [firebase.google.com](https://firebase.google.com)
-   - Enable Realtime Database
-   - Replace the Firebase config in all HTML files:
-   ```javascript
-   const firebaseConfig = {
-       apiKey: "YOUR_API_KEY",
-       authDomain: "YOUR_PROJECT.firebaseapp.com",
-       databaseURL: "https://YOUR_PROJECT.firebaseio.com",
-       projectId: "YOUR_PROJECT_ID",
-       storageBucket: "YOUR_PROJECT.appspot.com",
-       messagingSenderId: "YOUR_SENDER_ID",
-       appId: "YOUR_APP_ID"
-   };
-   ```
+### Use a Firebase database of your own
 
-3. **Set up Firebase Database Rules**
-   ```json
-   {
-     "rules": {
-       ".read": true,
-       ".write": true
-     }
-   }
-   ```
+1. Create a project in the [Firebase console](https://console.firebase.google.com) and add a Realtime Database to it.
+2. Add a web app to the project, and copy its configuration into `firebase-config.js`. Both pages use this file.
+3. Publish the rules (next step).
 
-4. **Deploy/Run**
-   ```bash
-   # Option 1: Use a local server
-   python -m http.server 8000
-   
-   # Option 2: Use Live Server (VS Code extension)
-   # Option 3: Deploy to Firebase Hosting, Netlify, or Vercel
-   ```
+### Database rules
 
-5. **Access the application**
-   - Open `index.html` in your browser
-   - On mobile: You'll see the control panel
-   - On desktop: You'll see the 3D viewer
+`database.rules.json` decides who can read and write what. In the Firebase console open **Realtime Database > Rules**, replace everything there with the content of this file, and press **Publish**. Nothing else has to be switched on.
+
+This project and the [Nale chat](https://github.com/MjakaMwise/Nale) share one database, so both repos hold the same rules file. If you change it, change it in both and publish it again.
+
+### Put it online
+
+Upload the folder as it is to any web host. On GitHub: **Settings > Pages > Deploy from a branch**, branch `main`, folder `/ (root)`.
 
 ## 📱 Usage
 
-### Control Panel (Mobile)
-1. Open the app on your smartphone
-2. Tap any button to control house elements
-3. Changes appear instantly on the viewer
+1. Open the 3D room on a computer.
+2. Open the control page on a phone and tap the buttons. The line at the top says what happened.
 
-### Available Controls
-- **FrontView / SideView / TopView / BackView**: Change camera angle
-- **Open/Close Window 1, 2, 3**: Control curtains
-- **Toggle Fan**: Start/stop ceiling fan
-- **Day Toggle**: Switch between day and night mode
+In the 3D room you can also use the mouse: left button and drag to rotate, right button and drag to move, wheel to zoom.
 
-### 3D Viewer (Desktop)
-- **Mouse Controls**:
-  - Left click + drag: Rotate view
-  - Right click + drag: Pan
-  - Scroll wheel: Zoom in/out
-- **Keyboard Shortcuts**: (Can be added)
-- **Camera Views**: Click buttons in control panel to switch
+### Room codes
+
+Without a code everybody shares the room `demo`. For a room of your own, click the box at the top left of the 3D room and press **Open my room**. The code is then in the address, and both pages need the same one:
+
+```
+viewer.html?room=my-code-1234
+control.html?room=my-code-1234
+```
+
+A code has 4 to 40 letters, digits or hyphens. It is not a password: whoever knows it can control the room. Use one that is hard to guess.
 
 ## 🔧 Customization
 
-### Adding New Buttons
-```javascript
-// In control.html, add to Firebase:
-const buttonsRef = ref(db, 'buttons');
-set(buttonsRef, {
-  newButton: {
-    name: "Custom Action",
-    code: "window.myCustomFunction();"
-  }
-});
-```
+### Add a command
 
-### Adding New 3D Models
+The database holds only names such as `fan` and `slow`, never code. A new command needs three steps:
+
+1. Write the function in `viewer.html` and put it on `window`, for example `window.myFunction = () => { ... };`
+2. Add its name, button text and function to the list in `commands.js`.
+3. Add the same name to the list of allowed commands in `database.rules.json`, and publish the rules.
+
+### Add a 3D model
+
 ```javascript
 // In viewer.html:
 T.addGLBModel("your-model.glb", {
@@ -130,145 +79,67 @@ T.addGLBModel("your-model.glb", {
   scale: 100,
   name: "myModel"
 }).then(({ model, animations }) => {
-  console.log("Model loaded!");
   window.myModel = model;
 });
 ```
 
-### Exposing New Functions
+### Functions in the 3D room
+
+They can also be called in the browser console:
+
 ```javascript
-// Add to window object for remote control:
-window.myCustomFunction = () => {
-  // Your code here
-  myObject.position.y += 1;
-};
+switchToSettingView()  switchToFrontView()  switchToBackView()
+switchToSideViewL()    switchToSideViewR()  switchToTopView()
+openCurtain1()         closeCurtain1()      // also 2 and 3
+fanOn()  fanSlow()  fanFast()  fanOff()  toggleFan()
+setFanSpeed(speed)                          // turns per second
+lampAOn()  lampAOff()  toggleLampA()
+setDayMode()  setNightMode()  toggleDayNight()
+setAmbientLight(intensity)                  // 0.0 to 1.0
+setPointLightPosition(x, y, z)  setPointLightIntensity(intensity)
+logCameraPosition()  listAllObjects()  clearAllObjects()
 ```
 
-## 🏗️ Architecture
+## 🏗️ Files
 
-### Device Detection Flow
 ```
-index.html (Device Detector)
-     ↓
-Smartphone? → control.html (Control Panel)
-Desktop?    → viewer.html (3D Viewer)
-```
-
-### Communication Flow
-```
-Control Panel (Mobile)
-     ↓ [Button Press]
-Firebase Realtime Database
-     ↓ [Trigger Event]
-3D Viewer (Desktop)
-     ↓ [Execute Code]
-Visual Update
+index.html           sends a phone to the control page and a computer to the 3D room
+viewer.html          the 3D room
+control.html         the control page
+commands.js          the list of commands, and the room code
+firebase-config.js   the Firebase project
+database.rules.json  the rules of the database
+*.glb                the 3D models
+tests/               the tests
 ```
 
-## 📚 API Reference
+## 🧪 Tests
 
-### Scene Manager Functions
+The tests start the Firebase emulator on your computer and never touch a real database. They need Node.js 20 or newer, Java 21 or newer, and an internet connection.
 
-#### Camera Controls
-```javascript
-window.switchToFrontView()      // Front camera view
-window.switchToSideViewR()      // Right side view
-window.switchToTopView()        // Top-down view
-window.switchToSettingView()    // Custom setting view
+```bash
+cd tests
+npm install
+npx playwright install chromium
+npm test
 ```
-
-#### Lighting
-```javascript
-window.toggleDayNight()                    // Toggle day/night
-window.setAmbientLight(intensity)          // 0.0 to 1.0
-window.setPointLightPosition(x, y, z)      // Move point light
-window.setPointLightIntensity(intensity)   // Light brightness
-```
-
-#### Object Controls
-```javascript
-window.openCurtain1()           // Open first curtain
-window.closeCurtain1()          // Close first curtain
-window.toggleFan()              // Toggle ceiling fan
-window.setFanSpeed(speed)       // 0.5 = slow, 2 = fast
-window.lampAOn()                // Turn lamp on
-window.lampAOff()               // Turn lamp off
-```
-
-#### Utilities
-```javascript
-window.logCameraPosition()      // Print camera coords
-window.listAllObjects()         // Show all scene objects
-window.clearAllObjects()        // Remove all objects
-```
-
-## 🛠️ Technologies Used
-
-- **Three.js** (r170) - 3D rendering engine
-- **Firebase** - Real-time database & hosting
-- **three-bvh-csg** - Boolean operations for walls
-- **GLTFLoader** - 3D model loading
-- **OrbitControls** - Camera interaction
-
-## 📦 3D Models Required
-
-Place these `.glb` files in your project root:
-- `kiti.glb` - Sofa model 1
-- `kiti2.glb` - Sofa model 2
-- `curtain.glb` - Window curtain
-- `curtain2.glb` - Back curtain
-- `fan.glb` - Ceiling fan
-- `lamp.glb` - Table lamp
-- `dinning.glb` - Dining table
-- `tv.glb` - Television
-- `grass.glb` - Ground texture
-- `glasstable.glb` - Glass coffee table
 
 ## 🐛 Troubleshooting
 
-### Models Not Loading
-- Check file paths match exactly (case-sensitive)
-- Ensure `.glb` files are in correct directory
-- Check browser console for 404 errors
+- **The room is empty**: the models are about 10 MB. The box at the top left says how many are loaded, and which one failed.
+- **The phone says that no 3D room is open**: open the 3D room with the same room code.
+- **The page says that the room cannot be controlled**: publish the database rules, and check `firebase-config.js`.
 
-### Firebase Errors
-- Verify Firebase config matches your project
-- Check database rules allow read/write
-- Ensure network connection is active
+## 🛠️ Technologies Used
 
-### Controls Not Working
-- Check `window` functions are exposed after model loads
-- Verify Firebase connection in control panel
-- Look for JavaScript errors in console
-
-## 🤝 Contributing
-
-Contributions welcome! Please follow these steps:
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit changes (`git commit -m 'Add AmazingFeature'`)
-4. Push to branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+Three.js (r170) with GLTFLoader and OrbitControls, three-bvh-csg for the windows in the walls, Firebase Realtime Database.
 
 ## 📄 License
 
-This project is open source and available under the [MIT License](LICENSE).
+This project is open source and available under the MIT License. 3D models by others keep their own license:
 
-## 👥 Authors
+- `fan.glb`: ["52" Bloxwood Renaissance Ceiling fan"](https://sketchfab.com/3d-models/52-bloxwood-renaissance-ceiling-fan-57091b05c04940a381b4049cdea6e30c) by [Ceilingfans94](https://sketchfab.com/Ceilingfans94), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-- **Marshall Israel -MjakaMWise** - Initial work
+## 👥 Author
 
-## 🙏 Acknowledgments
-
-- Three.js community for excellent documentation
-- Firebase for real-time infrastructure
-- All 3D model creators
-
-## 📞 Support
-
-For issues or questions:
-- Open an issue on GitHub
-
----
-
-**Made with ❤️ by MjakaMwise**
+**Marshall Israel (MjakaMwise)**. For questions, open an issue on GitHub.
