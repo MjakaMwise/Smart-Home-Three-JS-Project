@@ -1,0 +1,10 @@
+{
+  "name": "smart-home-tests",
+  "private": true,
+  "scripts": {
+    "test": "npx --yes firebase-tools@15.40.0 emulators:exec --only database --project demo-smart-home \"node --test\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

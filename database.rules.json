@@ -1,0 +1,74 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "chats": {
+      ".read": "query.limitToLast <= 300",
+      ".indexOn": "timestamp",
+      "$message": {
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "$message.matches(/^-[0-9A-Za-z_-]{19}$/) && newData.hasChildren(['name', 'message', 'timestamp']) && newData.getPriority() === null",
+        "name": {
+          ".validate": "newData.isString() && newData.getPriority() === null && newData.val().length <= 15 && newData.val().matches(/^[^<>#$\\/\\[\\]]+$/) && !newData.val().beginsWith(' ') && !newData.val().endsWith(' ') && !newData.val().contains('  ') && (!root.child('chatNames/' + newData.val().toLowerCase().replace('.', ',')).exists() || root.child('chatNames/' + newData.val().toLowerCase().replace('.', ',') + '/seen').val() < now - 180000 || (root.child('chatNames/' + newData.val().toLowerCase().replace('.', ',') + '/seen').val() < now && newData.parent().parent().parent().child('chatNames/' + newData.val().toLowerCase().replace('.', ',') + '/seen').val() === now))"
+        },
+        "message": {
+          ".validate": "newData.isString() && newData.getPriority() === null && newData.val().length <= 1000 && newData.val().matches(/[^ ]/)"
+        },
+        "timestamp": {
+          ".validate": "newData.val() === now && newData.getPriority() === null"
+        },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "chatNames": {
+      "$name": {
+        ".write": "!data.exists() || data.child('seen').val() < now - 180000 || (data.child('seen').val() < now && newData.child('proof').child(data.child('token').val()).val() === now)",
+        ".validate": "$name.length <= 15 && $name === $name.toLowerCase() && newData.hasChildren(['token', 'seen', 'proof']) && newData.getPriority() === null",
+        "token": {
+          ".validate": "newData.isString() && newData.getPriority() === null && newData.val().matches(/^[0-9A-Za-z]{20,40}$/)"
+        },
+        "seen": {
+          ".validate": "(newData.val() === now || newData.val() === 0) && newData.getPriority() === null"
+        },
+        "proof": {
+          "$token": {
+            ".validate": "$token === newData.parent().parent().child('token').val() && newData.val() === now && newData.getPriority() === null"
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[a-z0-9-]{4,40}$/)",
+        "commands": {
+          "$item": {
+            ".write": "$room.matches(/^[a-z0-9-]{4,40}$/) && newData.exists()",
+            ".validate": "newData.hasChildren(['name', 'at']) && newData.child('at').val() === now && newData.getPriority() === null",
+            "name": {
+              ".validate": "newData.isString() && newData.getPriority() === null && ($item + ' ' + newData.val()).matches(/^(view (start|front|top|left|right|back)|curtain[123] (open|close)|fan (on|slow|fast|off)|lamp (on|off)|light (day|night))$/)"
+            },
+            "at": { ".validate": "newData.getPriority() === null" },
+            "$other": { ".validate": false }
+          }
+        },
+        "viewer": {
+          ".write": "$room.matches(/^[a-z0-9-]{4,40}$/) && newData.exists()",
+          ".validate": "newData.hasChild('seen') && newData.getPriority() === null",
+          "seen": {
+            ".validate": "(newData.val() === now || newData.val() === 0) && newData.getPriority() === null"
+          },
+          "done": {
+            "$item": {
+              ".validate": "newData.isNumber() && newData.getPriority() === null && newData.val() <= newData.parent().parent().parent().child('commands').child($item).child('at').val()"
+            }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}
