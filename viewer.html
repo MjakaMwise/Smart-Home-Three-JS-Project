@@ -24,93 +24,53 @@
 
       #controls {
         position: absolute;
-        top: 20px;
-        left: 20px;
-        background: rgba(0, 0, 0, 0.9);
-        color: white;
-        padding: 20px;
-        border-radius: 10px;
-        max-width: 380px;
-        display: none;
-        max-height: 90vh;
+        top: 12px;
+        left: 12px;
+        width: 340px;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
         overflow-y: auto;
+        background: rgba(0, 0, 0, 0.8);
+        color: white;
+        padding: 12px 16px;
+        border-radius: 10px;
+        font-size: 14px;
+        line-height: 1.5;
       }
 
-      .cbutton {
-        display: block;
-        width: 100%;
-        margin-bottom: 10px;
-        padding: 10px;
-        background: #333;
-        color: white;
+      #controls summary {
+        cursor: pointer;
+      }
+
+      #controls p,
+      #controls form {
+        margin-top: 12px;
+      }
+
+      #controls a {
+        color: #8ecbff;
+        overflow-wrap: anywhere;
+      }
+
+      #controls input,
+      #controls button {
+        margin-top: 8px;
+        padding: 8px 10px;
         border: none;
         border-radius: 5px;
-        cursor: pointer;
         font-size: 16px;
       }
 
-      .cbutton:hover {
-        background: #555;
+      #controls button {
+        background: #2e7d32;
+        color: white;
+        cursor: pointer;
+      }
+
+      #loading {
+        display: block;
       }
     </style>
-
-</head>
-<body>
-    <script type="module">
-        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
-        import { getDatabase, ref, onValue } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
-
-        const firebaseConfig = {
-            apiKey: "AIzaSyD4lx6Je-fD-DdBYCm8NqNoo_ShE5qZdTs",
-            authDomain: "nale-bc514.firebaseapp.com",
-            databaseURL: "https://nale-bc514-default-rtdb.firebaseio.com",
-            projectId: "nale-bc514",
-            storageBucket: "nale-bc514.appspot.com",
-            messagingSenderId: "577549937802",
-            appId: "1:577549937802:web:5008463f47f321fb139173",
-            measurementId: "G-9BQ5L3ZC16"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const db = getDatabase(app);
-
-        // Listen for trigger events
-        const triggerRef = ref(db, 'trigger');
-        let lastTimestamp = 0;
-
-        onValue(triggerRef, (snapshot) => {
-            const data = snapshot.val();
-            if (!data || data.timestamp <= lastTimestamp) return;
-
-            lastTimestamp = data.timestamp;
-
-            try {
-                // Execute the code in the background
-                eval(data.code);
-            } catch (error) {
-                console.error('Error executing function:', error);
-            }
-        });
-
-        console.log('Viewer mode active - waiting for triggers...');
-    </script> <canvas id="c"></canvas>
-    <div id="controls">
-      <button id="fview" class="cbutton">FrontView</button>
-      <button id="sview" class="cbutton">SideView</button>
-      <button id="tview" class="cbutton">TopView</button>
-      <button id="lview" class="cbutton">SideViewL</button>
-      <button id="bview" class="cbutton">BackView</button>
-      <button id="openW" class="cbutton">Open Window 1</button>
-      <button id="closeW" class="cbutton">Close Window 1</button>
-      <button id="openW1" class="cbutton">Open Window 2</button>
-      <button id="closeW1" class="cbutton">Close Window 2</button>
-      <button id="openW2" class="cbutton">Open Window 3</button>
-      <button id="closeW2" class="cbutton">Close Window 3</button>
-      <button id="fanToggle" class="cbutton">Toggle Fan</button>
-      <button id="DayToggle" class="cbutton">Day Toggle</button>
-    </div>
-
-    
     <script type="importmap">
       {
         "imports": {
@@ -121,6 +81,96 @@
         }
       }
     </script>
+</head>
+<body>
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getDatabase, ref, onValue, update, onDisconnect, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+        import { firebaseConfig } from './firebase-config.js';
+        import { ITEMS, room, roomWorks, DEMO_ROOM, newRoomCode } from './commands.js';
+
+        const panel = document.getElementById('controls');
+        const state = document.getElementById('state');
+        const phoneLink = document.getElementById('phoneLink');
+        const link = new URL('control.html', location.href);
+        if (room !== DEMO_ROOM) link.searchParams.set('room', room);
+        phoneLink.href = phoneLink.textContent = link.href;
+        document.getElementById('newRoom').value = newRoomCode();
+
+        let connected = false, everConnected = false, refused = false;
+        let latest = {};  // item -> { name, at }: the last command for each item
+        const done = {};  // item -> time of the last command that was carried out
+
+        function show() {
+            state.textContent = !roomWorks ? `The room code "${room}" does not work. Use 4 to 40 letters, digits or hyphens.`
+                : refused ? 'This room cannot be controlled at the moment.'
+                : connected ? `Room "${room}" is ready. Control it with your phone.`
+                : everConnected ? 'Not connected. Check your internet connection.'
+                : 'Connecting…';
+        }
+
+        function connect() {
+            const db = getDatabase(initializeApp(firebaseConfig));
+            const viewer = ref(db, `rooms/${room}/viewer`);
+
+            // Tells the control page that this room is open, and what it has done
+            const announce = (news = {}) =>
+                update(viewer, { seen: serverTimestamp(), ...news }).catch((error) => console.error(error));
+
+            // The database holds only names. What they do is fixed in commands.js and in this page.
+            function carryOut() {
+                const news = {};
+                for (const [item, { commands }] of Object.entries(ITEMS)) {
+                    const { name, at } = latest[item] || {};
+                    if (!at || done[item] === at || !Object.hasOwn(commands, name)) continue;
+                    const run = window[commands[name][1]];
+                    if (typeof run !== 'function') continue; // its model is still loading, try again soon
+                    done[item] = at;
+                    try {
+                        run();
+                        news[`done/${item}`] = at;
+                    } catch (error) {
+                        console.error('Error executing command:', item, name, error);
+                    }
+                }
+                if (Object.keys(news).length) announce(news);
+            }
+
+            onValue(ref(db, `rooms/${room}/commands`), (snapshot) => {
+                latest = snapshot.val() || {};
+                carryOut();
+            }, () => { refused = true; show(); });
+            setInterval(carryOut, 300);
+
+            onValue(ref(db, '.info/connected'), (snapshot) => {
+                connected = snapshot.val() === true;
+                if (connected) {
+                    everConnected = true;
+                    onDisconnect(viewer).update({ seen: 0 }).catch((error) => console.error(error));
+                    announce();
+                }
+                show();
+            });
+            // Another page with this room was closed, but this one is still open
+            onValue(ref(db, `rooms/${room}/viewer/seen`), (snapshot) => {
+                if (connected && snapshot.val() === 0) announce();
+            }, () => {});
+            setInterval(() => { if (connected && !refused) announce(); }, 25000);
+        }
+
+        if (roomWorks) connect();
+        else { show(); panel.open = true; }
+    </script>
+    <canvas id="c"></canvas>
+    <details id="controls">
+      <summary><span id="state">Connecting…</span> <span id="loading"></span></summary>
+      <p>Open this address on your phone:<br><a id="phoneLink" href="control.html" target="_blank"></a></p>
+      <form>
+        <p>Whoever knows the code of a room can control it. Without a code everybody shares the room "demo". Open a room of your own with this code, or type another one:</p>
+        <input id="newRoom" name="room" aria-label="Room code" pattern="[A-Za-z0-9\-]{4,40}" title="4 to 40 letters, digits or hyphens" required>
+        <button>Open my room</button>
+      </form>
+    </details>
 
     <script type="module">
       import * as THREE from "three";
@@ -141,6 +191,7 @@
           this.loader = new GLTFLoader();
           this.animationEnabled = false;
           this.objectCounter = 0;
+          this.modelCount = { wanted: 0, loaded: 0, failed: [] };
           this.selectedObject = null;
           this.raycaster = new THREE.Raycaster();
           this.mouse = new THREE.Vector2();
@@ -163,7 +214,8 @@
             antialias: true,
             canvas: this.canvas,
           });
-          this.renderer.setSize(window.innerWidth, window.innerHeight);
+          // false: the page style sets the size, so the picture follows the window
+          this.renderer.setSize(window.innerWidth, window.innerHeight, false);
           this.renderer.shadowMap.enabled = true;
           this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         }
@@ -252,13 +304,9 @@
           this.controls.dampingFactor = 0.05;
           this.controls.minDistance = 5;
           this.controls.maxDistance = 50;
-          this.displayCameraCoordinates();
         }
 
         setupHelpers() {
-          const axesHelper = new THREE.AxesHelper(5);
-          this.scene.add(axesHelper);
-
           const pointLightHelper = new THREE.PointLightHelper(
             this.lights.point,
             0.5
@@ -585,48 +633,6 @@
             });
           }
         }
-        displayCameraCoordinates() {
-          // Create or get coordinate display element
-          let coordDisplay = document.getElementById("coord-display");
-          if (!coordDisplay) {
-            coordDisplay = document.createElement("div");
-            coordDisplay.id = "coord-display";
-            coordDisplay.style.cssText = `
-      margin-top: 15px;
-      padding: 10px;
-      background: #1a1a1a;
-      border-radius: 5px;
-      font-family: monospace;
-      font-size: 12px;
-      line-height: 1.6;
-    `;
-            document.getElementById("controls").appendChild(coordDisplay);
-          }
-
-          // Update function
-          const updateCoords = () => {
-            const cam = this.activeCamera;
-            const target = this.controls.target;
-
-            coordDisplay.innerHTML = `
-      <strong>Camera Position:</strong><br>
-      x: ${cam.position.x.toFixed(2)}<br>
-      y: ${cam.position.y.toFixed(2)}<br>
-      z: ${cam.position.z.toFixed(2)}<br>
-      <br>
-      <strong>Look At Target:</strong><br>
-      x: ${target.x.toFixed(2)}<br>
-      y: ${target.y.toFixed(2)}<br>
-      z: ${target.z.toFixed(2)}
-    `;
-          };
-
-          // Update on control changes
-          this.controls.addEventListener("change", updateCoords);
-
-          // Initial update
-          updateCoords();
-        }
         selectObject(object) {
           if (this.selectedObject) {
             this.selectedObject.userData.originalColor =
@@ -731,7 +737,19 @@
 
           animate();
         }
+        // Tells on the page how far the models are
+        showLoading() {
+          const { wanted, loaded, failed } = this.modelCount;
+          document.getElementById("loading").textContent = failed.length
+            ? `Could not load ${failed.join(", ")}. Reload the page to try again.`
+            : loaded < wanted
+            ? `Loading the furniture: ${loaded} of ${wanted}`
+            : "";
+        }
+
         addGLBModel(filePath, options = {}) {
+          this.modelCount.wanted++;
+          this.showLoading();
           return new Promise((resolve, reject) => {
             this.loader.load(
               filePath,
@@ -761,6 +779,8 @@
                 model.name = name;
                 this.objects[name] = model;
 
+                this.modelCount.loaded++;
+                this.showLoading();
                 resolve({ model, animations: gltf.animations });
               },
               (progress) => {
@@ -771,6 +791,8 @@
               },
               (error) => {
                 console.error("Error loading GLB:", error);
+                this.modelCount.failed.push(filePath);
+                this.showLoading();
                 reject(error);
               }
             );
@@ -782,7 +804,7 @@
 
       // Add this function to your code (outside SceneManager or as a standalone function)
       function animateModelPosition(model, options = {}) {
-        const {
+        let {
           from = { x: 0, y: 0, z: 0 }, // Starting position
           to = { x: 0, y: 0, z: 0 }, // Ending position
           duration = 2, // Duration in seconds
@@ -792,7 +814,11 @@
           onComplete = null, // Callback when animation finishes
         } = options;
 
-        const startTime = Date.now();
+        let startTime = Date.now();
+        let stopped = false;
+
+        // A model makes one movement at a time
+        if (model.userData.movement) model.userData.movement.stop();
         const durationMs = duration * 1000;
 
         // Set initial position
@@ -813,6 +839,8 @@
         let cycles = 0;
 
         function animate() {
+          if (stopped) return;
+
           const elapsed = Date.now() - startTime;
           let progress = Math.min(elapsed / durationMs, 1);
 
@@ -851,20 +879,21 @@
           }
         }
 
-        animate();
-
-        // Return control object to stop animation if needed
-        return {
+        // Control object to stop animation if needed
+        model.userData.movement = {
           stop: () => {
-            // Set flag to stop (you'd need to check this in animate)
-            loop = false;
+            stopped = true;
           },
         };
+
+        animate();
+
+        return model.userData.movement;
       }
 
       // Rotation animation function with speed control (perfect for fans!)
       function animateModelRotation(model, options = {}) {
-        const {
+        let {
           from = { x: 0, y: 0, z: 0 }, // Starting rotation (radians)
           to = { x: 0, y: 0, z: 0 }, // Ending rotation (radians)
           duration = 2, // Duration in seconds (for non-continuous)
@@ -879,7 +908,8 @@
           accelerationTime = 2, // Time to reach full speed (seconds)
         } = options;
 
-        const startTime = Date.now();
+        let startTime = Date.now();
+        let lastFrame = startTime;
         const durationMs = duration * 1000;
         const accelerationMs = accelerationTime * 1000;
 
@@ -906,7 +936,8 @@
         function animateContinuous() {
           if (stopped) return;
 
-          const elapsed = Date.now() - startTime;
+          const now = Date.now();
+          const elapsed = now - startTime;
 
           // Handle acceleration
           if (accelerate && elapsed < accelerationMs) {
@@ -916,8 +947,10 @@
             currentSpeed = speed;
           }
 
-          // Rotate based on speed (radians per frame)
-          const rotationIncrement = currentSpeed * Math.PI * 2 * (1 / 60); // Assuming 60fps
+          // Rotate by the time since the last frame: the same speed on every screen
+          const rotationIncrement =
+            currentSpeed * Math.PI * 2 * ((now - lastFrame) / 1000);
+          lastFrame = now;
 
           if (axis === "x") {
             model.rotation.x += rotationIncrement;
@@ -995,7 +1028,9 @@
             }
           },
           resume: () => {
+            if (!stopped) return; // it is running already
             stopped = false;
+            lastFrame = Date.now();
             if (continuous) {
               animateContinuous();
             } else {
@@ -1009,22 +1044,7 @@
       let T = new SceneManager(document.querySelector("#c"));
 
       T.setBackground(0xffffff);
-      let DayAndNightToggle = document.getElementById("DayToggle");
       let isDay = true;
-
-      DayAndNightToggle.addEventListener("click", () => {
-        if (isDay) {
-          // Night mode
-          T.setBackground(0x000000); // Dark blue instead of pure black
-          T.lights.ambient.intensity = 0; // Dim ambient light
-          isDay = false;
-        } else {
-          // Day mode
-          T.setBackground(0xfffffff); // Sky blue
-          T.lights.ambient.intensity = 0.8; // Bright ambient light
-          isDay = true;
-        }
-      });
 
       // Set up custom cameras
       class Cameras {
@@ -1057,13 +1077,13 @@
         {
           Camtype: "perspective",
           name: "SittingRoomTopViewFront",
-          position: { x: 0, y: 25, z: 30 },
+          position: { x: 0, y: 32, z: 30 },
           lookAt: { x: 0, y: 0, z: 0 },
         },
         {
           Camtype: "perspective",
           name: "SideViewR",
-          position: { x: 30, y: 10, z: 0 },
+          position: { x: 30, y: 32, z: 0 },
           lookAt: { x: 0, y: 0, z: 0 },
         },
         {
@@ -1081,7 +1101,7 @@
         {
           Camtype: "perspective",
           name: "SittingRoomTopViewBack",
-          position: { x: 0, y: 25, z: -30 },
+          position: { x: 0, y: 32, z: -30 },
           lookAt: { x: 0, y: 0, z: 0 },
         },
         {
@@ -1155,9 +1175,6 @@ window.setNightMode = () => {
   isDay = false;
 };
 
-// Keep original button listener
-DayAndNightToggle.addEventListener("click", window.toggleDayNight);
-
 // ===== LIGHTING CONTROLS =====
 window.setAmbientLight = (intensity) => {
   T.setAmbientIntensity(intensity);
@@ -1212,6 +1229,8 @@ window.openCurtain3 = null;
 window.closeCurtain3 = null;
 window.toggleFan = null;
 window.fanOn = null;
+window.fanSlow = null;
+window.fanFast = null;
 window.fanOff = null;
 window.setFanSpeed = null;
 window.toggleLampA = null;
@@ -1224,7 +1243,6 @@ window.mySofa = null;
 window.mySofa2 = null;
 window.myDiningTable = null;
 window.myTV = null;
-window.myGrass = null;
 window.myGlassTable = null;
 window.myFan = null;
 
@@ -1250,9 +1268,14 @@ window.listAllCameras = () => {
 console.log("✅ All scene controls exposed to window");
 console.log("Use: switchToFrontView(), toggleFan(), openCurtain1(), etc.");
       // Smooth camera transition function
+      let cameraMove = 0; // number of the newest move, older ones stop
       function smoothSwitchCamera(targetCameraName, duration = 1500) {
+        const move = ++cameraMove;
         const currentCamera = T.activeCamera;
-        const targetCamera = T.cameras[targetCameraName];
+        // From the list and not from the camera: this move changes the camera itself
+        const targetCamera = cameraPositions.find(
+          (cam) => cam.name === targetCameraName
+        );
 
         if (!targetCamera) {
           console.error("Camera not found:", targetCameraName);
@@ -1282,6 +1305,7 @@ console.log("Use: switchToFrontView(), toggleFan(), openCurtain1(), etc.");
         const startTime = Date.now();
 
         function animate() {
+          if (move !== cameraMove) return;
           const elapsed = Date.now() - startTime;
           const progress = Math.min(elapsed / duration, 1);
 
@@ -1345,47 +1369,22 @@ console.log("Use: switchToFrontView(), toggleFan(), openCurtain1(), etc.");
         let WallC = T.addCube(1, 0x8b4513);
         WallC.scale.set(1, wallsHeight, 40);
         WallC.position.set(20, wallsHeight / 2, 0);
+        WallC.userData.selectable = false;
 
         // Floor
         let Floor = T.addCube(1, 0xf0ffff);
         Floor.scale.set(40, 1, 40);
         Floor.position.set(0, 0, 0);
+        Floor.userData.selectable = false;
 
-        //Floor 2
-        let Floor2 = T.addCube(2, 0xf0dfdd);
-        Floor2.scale.set(80, 0, 80);
-        Floor2.position.set(0, 0, 0);
-      }
-
-      // Button event listenefrs
-      {
-        let fview = document.getElementById("fview");
-        fview.addEventListener("click", () => {
-          smoothSwitchCamera("SittingRoomTopViewFront", 1500);
+        // Grass around the house: a flat green ground that needs no model
+        let Grass = T.addPrimitiveObject(new THREE.BoxGeometry(160, 0.1, 160), {
+          color: 0x7cb850,
+          fog: false,
         });
-
-        window.Switch =  function Switch() {
-          smoothSwitchCamera("SettingView", 1500);
-        }
-        let sview = document.getElementById("sview");
-        sview.addEventListener("click", () => {
-          smoothSwitchCamera("SideViewR", 1500);
-        });
-
-        let tview = document.getElementById("tview");
-        tview.addEventListener("click", () => {
-          smoothSwitchCamera("top", 1500);
-        });
-
-        let lview = document.getElementById("lview");
-        lview.addEventListener("click", () => {
-          smoothSwitchCamera("SideViewL", 1500);
-        });
-
-        let bview = document.getElementById("bview");
-        bview.addEventListener("click", () => {
-          smoothSwitchCamera("SittingRoomTopViewBack", 1500);
-        });
+        Grass.position.set(0, -0.05, 0);
+        Grass.userData.selectable = false;
+        window.myGrass = Grass;
       }
 
       //OSitting Room Items
@@ -1395,7 +1394,7 @@ console.log("Use: switchToFrontView(), toggleFan(), openCurtain1(), etc.");
 // Place these INSIDE each model's .then() block
 // ===========================
 
-// FOR KITI SOFA 1 MODEL (with lamp)
+// FOR KITI SOFA 1 MODEL
 T.addGLBModel("kiti.glb", {
   position: [3, -7.55, -6],
   scale: 300,
@@ -1405,61 +1404,52 @@ T.addGLBModel("kiti.glb", {
   
   // Expose sofa reference
   window.mySofa = model;
+});
 
-  T.addGLBModel("lamp.glb", {
-    position: [-20, -6, -20],
-    scale: 200,
-    name: "myLampA",
-  }).then(({ model, animations }) => {
-    // Main spotlight (downward beam)
-    const spotLight = new THREE.SpotLight(
-      0xffd700,
-      120,
-      20,
-      Math.PI / 6,
-      0.5
-    );
-    spotLight.position.set(-20, -3, -20);
-    spotLight.target.position.set(-20, -10, -20);
-    spotLight.castShadow = true;
+// FOR LAMP MODEL (in the corner between the two sofas)
+T.addGLBModel("lamp.glb", {
+  position: [2.5, -5, -53],
+  scale: 200,
+  name: "myLampA",
+}).then(({ model, animations }) => {
+  const lampX = -6, lampZ = -12.85; // where the lamp stands
 
-    // Ambient glow around lamp
-    const glowLight = new THREE.PointLight(0xffd700, 30, 8);
-    glowLight.position.set(-20, 0, -20);
+  // Main spotlight (downward beam)
+  const spotLight = new THREE.SpotLight(0xffd700, 0, 40, Math.PI / 4, 0.5);
+  spotLight.position.set(lampX, 13, lampZ);
+  spotLight.target.position.set(lampX, 0, lampZ);
+  spotLight.castShadow = true;
 
-    T.scene.add(spotLight);
-    T.scene.add(spotLight.target);
-    T.scene.add(glowLight);
+  // Ambient glow around lamp
+  const glowLight = new THREE.PointLight(0xffd700, 0, 20);
+  glowLight.position.set(lampX, 11, lampZ);
 
-    // Store both for toggling
-    T.lights.lampA = { spot: spotLight, glow: glowLight };
-    
-    // ===== EXPOSE LAMP CONTROLS =====
-    let isLampOn = true;
-    window.toggleLampA = () => {
-      if (isLampOn) {
-        spotLight.intensity = 0;
-        glowLight.intensity = 0;
-        isLampOn = false;
-      } else {
-        spotLight.intensity = 120;
-        glowLight.intensity = 30;
-        isLampOn = true;
-      }
-    };
-    
-    window.lampAOn = () => {
-      spotLight.intensity = 120;
-      glowLight.intensity = 30;
-      isLampOn = true;
-    };
-    
-    window.lampAOff = () => {
-      spotLight.intensity = 0;
-      glowLight.intensity = 0;
-      isLampOn = false;
-    };
-  });
+  T.scene.add(spotLight);
+  T.scene.add(spotLight.target);
+  T.scene.add(glowLight);
+
+  // The two bulbs in the heads of the lamp
+  const bulbMaterial = new THREE.MeshStandardMaterial({ color: 0x999999, emissive: 0x000000 });
+  for (const side of [-1.54, 1.54]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 16), bulbMaterial);
+    bulb.position.set(lampX + side, 13.1, lampZ);
+    T.scene.add(bulb);
+  }
+
+  // Store both for toggling
+  T.lights.lampA = { spot: spotLight, glow: glowLight };
+
+  // ===== EXPOSE LAMP CONTROLS =====
+  let isLampOn = false;
+  const setLamp = (on) => {
+    spotLight.intensity = on ? 600 : 0;
+    glowLight.intensity = on ? 60 : 0;
+    bulbMaterial.emissive.setHex(on ? 0xffe27a : 0x000000);
+    isLampOn = on;
+  };
+  window.toggleLampA = () => setLamp(!isLampOn);
+  window.lampAOn = () => setLamp(true);
+  window.lampAOff = () => setLamp(false);
 });
 
 // FOR KITI SOFA 2 MODEL
@@ -1503,12 +1493,6 @@ T.addGLBModel("curtain.glb", {
       easing: "easeInOut",
     });
   };
-  
-  // Keep original button listeners
-  let openTrig = document.getElementById("openW");
-  openTrig.addEventListener("click", window.openCurtain1);
-  let closeTrig = document.getElementById("closeW");
-  closeTrig.addEventListener("click", window.closeCurtain1);
 });
 
 // FOR CURTAIN 2 MODEL
@@ -1540,12 +1524,6 @@ T.addGLBModel("curtain.glb", {
       easing: "easeInOut",
     });
   };
-  
-  // Keep original button listeners
-  let openTrig = document.getElementById("openW1");
-  openTrig.addEventListener("click", window.openCurtain2);
-  let closeTrig = document.getElementById("closeW1");
-  closeTrig.addEventListener("click", window.closeCurtain2);
 });
 
 // FOR CURTAIN 3 MODEL
@@ -1585,12 +1563,6 @@ T.addGLBModel("curtain2.glb", {
       easing: "easeInOut",
     });
   };
-  
-  // Keep original button listeners
-  let openTrig = document.getElementById("openW2");
-  openTrig.addEventListener("click", window.openCurtain3);
-  let closeTrig = document.getElementById("closeW2");
-  closeTrig.addEventListener("click", window.closeCurtain3);
 });
 
 // FOR DINING TABLE MODEL
@@ -1617,18 +1589,6 @@ T.addGLBModel("tv.glb", {
   window.myTV = model;
 });
 
-// FOR GRASS GROUND MODEL
-T.addGLBModel("grass.glb", {
-  position: [0, -3.5, 0],
-  scale: 500,
-  name: "myGrass",
-}).then(({ model, animations }) => {
-  console.log("Model loaded!", model);
-  
-  // Expose grass reference
-  window.myGrass = model;
-});
-
 // FOR GLASS TABLE MODEL
 T.addGLBModel("glasstable.glb", {
   position: [-1, -6.2, -4],
@@ -1649,7 +1609,7 @@ T.addGLBModel("fan.glb", {
 }).then(({ model, animations }) => {
   console.log("Model loaded!", model);
   
-  // Spin continuously at 2 rotations per second
+  // Spin continuously at 1 rotation per second
   const fanAnimation = animateModelRotation(model, {
     continuous: true,
     speed: 1,
@@ -1673,10 +1633,14 @@ T.addGLBModel("fan.glb", {
     }
   };
   
-  window.fanOn = () => {
+  const runFan = (speed) => {
+    fanAnimation.setSpeed(speed);
     fanAnimation.resume();
     isFanOn = true;
   };
+  window.fanOn = () => runFan(1);
+  window.fanSlow = () => runFan(0.5);
+  window.fanFast = () => runFan(2);
   
   window.fanOff = () => {
     fanAnimation.pause();
@@ -1686,10 +1650,6 @@ T.addGLBModel("fan.glb", {
   window.setFanSpeed = (speed) => {
     fanAnimation.setSpeed(speed);
   };
-  
-  // Keep original button listener
-  let fanToggle = document.getElementById("fanToggle");
-  fanToggle.addEventListener("click", window.toggleFan);
   
   // Expose fan model
   window.myFan = model;

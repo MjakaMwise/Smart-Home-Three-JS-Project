@@ -37,10 +37,34 @@
             text-align: center;
         }
 
+        .status {
+            position: sticky;
+            top: 10px;
+            z-index: 1;
+            margin-bottom: 20px;
+            padding: 12px 16px;
+            border-radius: 12px;
+            background: #1c1c1c;
+            color: white;
+            line-height: 1.5;
+            text-align: center;
+        }
+
+        .item {
+            margin-bottom: 20px;
+            border: none;
+        }
+
+        .item legend {
+            color: white;
+            margin-bottom: 8px;
+            font-size: 18px;
+        }
+
         .button-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-            gap: 15px;
+            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            gap: 5px;
         }
 
         .control-btn {
@@ -60,7 +84,7 @@
   line-height: 20px;
   margin: 0 5px 10px 0;
   overflow: visible;
-  padding: 12px 40px;
+  padding: 12px 10px;
   text-align: center;
   text-transform: none;
   touch-action: manipulation;
@@ -70,13 +94,7 @@
   white-space: nowrap;
         }
 
-@media (min-width: 768px) {
-  .control-btn {
-    padding: 12px 50px;
-  }
-}
-
-        .control-btn:hover {
+        .control-btn:hover:enabled {
             transform: translateY(-3px);
             box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
             color: white;
@@ -88,8 +106,13 @@
         }
 
         .control-btn.triggered {
-            background: #4caf50;
+            background: #2e7d32;
             color: white;
+        }
+
+        .control-btn:disabled {
+            opacity: 0.5;
+            cursor: default;
         }
 
         .no-buttons {
@@ -100,6 +123,25 @@
             border-radius: 12px;
             backdrop-filter: blur(10px);
         }
+
+        .room {
+            margin-top: 30px;
+            color: white;
+            line-height: 1.5;
+        }
+
+        .room input {
+            max-width: 100%;
+            margin: 8px 5px 8px 0;
+            padding: 11px;
+            border: 1px solid #000;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+
+        .room a {
+            color: white;
+        }
     </style>
 </head>
 <body>
@@ -107,78 +149,119 @@
         <h1>Control House</h1>
         <p class="subtitle">Tap buttons to Control Items</p>
         
-        <div id="buttonGrid" class="button-grid">
-            <div class="no-buttons">Loading buttons...</div>
+        <p id="status" class="status" role="status" hidden></p>
+
+        <div id="buttonGrid">
+            <div class="no-buttons">Loading buttons...<br>If they do not appear, check your internet connection and reload the page.</div>
         </div>
+
+        <form class="room">
+            <label for="roomCode">Room code. It must be the same as in the address of the 3D room:</label><br>
+            <input id="roomCode" name="room" pattern="[A-Za-z0-9\-]{4,40}" title="4 to 40 letters, digits or hyphens" autocapitalize="none" autocomplete="off" required>
+            <button class="control-btn">Change room</button>
+            <p><a id="viewerLink" href="viewer.html">Open the 3D room on this device</a></p>
+        </form>
     </div>
 
     <script type="module">
         import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
-        import { getDatabase, ref, set, onValue } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+        import { getDatabase, ref, set, onValue, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+        import { firebaseConfig } from './firebase-config.js';
+        import { ITEMS, room, roomWorks, DEMO_ROOM } from './commands.js';
 
-        const firebaseConfig = {
-            apiKey: "AIzaSyD4lx6Je-fD-DdBYCm8NqNoo_ShE5qZdTs",
-            authDomain: "nale-bc514.firebaseapp.com",
-            databaseURL: "https://nale-bc514-default-rtdb.firebaseio.com",
-            projectId: "nale-bc514",
-            storageBucket: "nale-bc514.appspot.com",
-            messagingSenderId: "577549937802",
-            appId: "1:577549937802:web:5008463f47f321fb139173",
-            measurementId: "G-9BQ5L3ZC16"
-        };
+        const OPEN_FOR = 75000; // an open 3D room gives a sign of life every 25 seconds
 
-        const app = initializeApp(firebaseConfig);
-        const db = getDatabase(app);
+        const status = document.getElementById('status');
+        const buttonGrid = document.getElementById('buttonGrid');
+        let db;
+        let connected = false, refused = false;
+        let clock = 0;   // difference between the clock of the server and of this device
+        let home = {};   // what the database holds about this room
+        let last = null; // the last command sent from this page: { item, text, state, at }
 
-        // Load buttons from Firebase
-        function loadButtons() {
-            const buttonsRef = ref(db, 'buttons');
-            onValue(buttonsRef, (snapshot) => {
-                const buttonGrid = document.getElementById('buttonGrid');
-                buttonGrid.innerHTML = '';
+        const viewerLink = new URL('viewer.html', location.href);
+        if (room !== DEMO_ROOM) viewerLink.searchParams.set('room', room);
+        document.getElementById('viewerLink').href = viewerLink.href;
+        document.getElementById('roomCode').value = room;
 
-                const data = snapshot.val();
-                if (!data) {
-                    buttonGrid.innerHTML = '<div class="no-buttons">No buttons yet.<br>Add some in the admin page!</div>';
-                    return;
-                }
-
-                Object.keys(data).forEach(key => {
-                    const btn = data[key];
+        function makeButtons() {
+            buttonGrid.innerHTML = '';
+            for (const [item, { title, commands }] of Object.entries(ITEMS)) {
+                const group = document.createElement('fieldset');
+                group.className = 'item';
+                const legend = document.createElement('legend');
+                legend.textContent = title;
+                const grid = document.createElement('div');
+                grid.className = 'button-grid';
+                for (const [name, [label]] of Object.entries(commands)) {
                     const button = document.createElement('button');
                     button.className = 'control-btn';
-                    button.textContent = btn.name;
-                    button.dataset.code = btn.code;
-                    button.dataset.name = btn.name;
-                    button.onclick = triggerFunction;
-                    buttonGrid.appendChild(button);
-                });
-            });
+                    button.textContent = label;
+                    button.dataset.item = item;
+                    button.dataset.name = name;
+                    button.onclick = () => send(item, name, `${title}: ${label}`);
+                    grid.appendChild(button);
+                }
+                group.append(legend, grid);
+                buttonGrid.appendChild(group);
+            }
         }
 
-        async function triggerFunction(event) {
-            const button = event.target;
-            const code = button.dataset.code;
-            const name = button.dataset.name;
-
-            const triggerRef = ref(db, 'trigger');
-            await set(triggerRef, {
-                code: code,
-                name: name,
-                timestamp: Date.now()
-            });
-            
-            // // Visual feedback
-            // const originalText = button.textContent;
-            // button.classList.add('triggered');
-            // button.textContent = '✓ Sent!';
-            // setTimeout(() => {
-            //     button.classList.remove('triggered');
-            //     button.textContent = originalText;
-            // }, 500);
+        async function send(item, name, text) {
+            const command = last = { item, text, state: 'sending' };
+            show();
+            try {
+                await set(ref(db, `rooms/${room}/commands/${item}`), { name, at: serverTimestamp() });
+                command.at = home.commands?.[item]?.at;
+                command.state = 'sent';
+            } catch (error) {
+                console.error(error);
+                command.state = 'failed';
+            }
+            show();
         }
 
-        loadButtons();
+        function statusText() {
+            if (!roomWorks) return `The room code "${room}" does not work. Use 4 to 40 letters, digits or hyphens.`;
+            if (refused) return 'This room cannot be controlled at the moment. Please try again later.';
+            if (!connected) return 'Not connected. Waiting for the internet...';
+            const isOpen = home.viewer?.seen > Date.now() + clock - OPEN_FOR;
+            if (!last) {
+                return isOpen ? `The 3D room "${room}" is open and listening.`
+                    : `No 3D room "${room}" is open. Open it on a computer to see something move.`;
+            }
+            if (last.state === 'sending') return `Sending "${last.text}"...`;
+            if (last.state === 'failed') return `"${last.text}" was not sent. Please try again.`;
+            if (home.viewer?.done?.[last.item] >= last.at) return `Done: the room carried out "${last.text}".`;
+            return isOpen ? `Sent "${last.text}". Waiting for the room...`
+                : `Sent "${last.text}". No 3D room is open: it will do this when it opens.`;
+        }
+
+        function show() {
+            status.hidden = false;
+            status.textContent = statusText();
+            for (const button of buttonGrid.querySelectorAll('button')) {
+                const { item, name } = button.dataset;
+                // Green: what the room is set to
+                const active = connected && name === (home.commands?.[item]?.name || ITEMS[item].first);
+                button.classList.toggle('triggered', active);
+                button.setAttribute('aria-pressed', active);
+                button.disabled = !connected || refused;
+            }
+        }
+
+        makeButtons();
+        show();
+        if (roomWorks) {
+            db = getDatabase(initializeApp(firebaseConfig));
+            onValue(ref(db, `rooms/${room}`), (snapshot) => {
+                home = snapshot.val() || {};
+                show();
+            }, () => { refused = true; show(); });
+            onValue(ref(db, '.info/connected'), (snapshot) => { connected = snapshot.val() === true; show(); });
+            onValue(ref(db, '.info/serverTimeOffset'), (snapshot) => { clock = snapshot.val() || 0; });
+            setInterval(show, 5000); // the 3D room may have been closed
+        }
     </script>
 </body>
 </html>
