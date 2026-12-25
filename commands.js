@@ -1,10 +1,10 @@
 // Everything the control page can ask for and the 3D room can do.
 //
 // The database holds only the names of an item and of a command ("fan" and "slow"), never
-// code. What a name does is fixed here and in viewer.html. The rules (database.rules.json)
+// code. What a name does is fixed here and in room.js. The rules (database.rules.json)
 // accept exactly these names, so a new command goes into both files.
 //
-//   item: { title, first, commands: { name: [text on the button, function in viewer.html] } }
+//   item: { title, first, commands: { name: [text on the button, function in room.js] } }
 //   first: what a room does as long as nobody has sent a command for this item
 export const ITEMS = {
     view: {
@@ -19,24 +19,20 @@ export const ITEMS = {
             top: ['Top', 'switchToTopView'],
         },
     },
+    // The two curtains of the window. The rules of the database also know a third one, which this room does not have.
     curtain1: {
-        title: 'Curtain 1',
-        first: 'close',
+        title: 'Left curtain',
+        first: 'open',
         commands: { open: ['Open', 'openCurtain1'], close: ['Close', 'closeCurtain1'] },
     },
     curtain2: {
-        title: 'Curtain 2',
-        first: 'close',
+        title: 'Right curtain',
+        first: 'open',
         commands: { open: ['Open', 'openCurtain2'], close: ['Close', 'closeCurtain2'] },
-    },
-    curtain3: {
-        title: 'Curtain 3',
-        first: 'close',
-        commands: { open: ['Open', 'openCurtain3'], close: ['Close', 'closeCurtain3'] },
     },
     fan: {
         title: 'Fan',
-        first: 'on',
+        first: 'off',
         commands: {
             on: ['On', 'fanOn'],
             slow: ['Slow', 'fanSlow'],
@@ -50,7 +46,7 @@ export const ITEMS = {
         commands: { on: ['On', 'lampAOn'], off: ['Off', 'lampAOff'] },
     },
     light: {
-        title: 'Day and night',
+        title: 'Light',
         first: 'day',
         commands: { day: ['Day', 'setDayMode'], night: ['Night', 'setNightMode'] },
     },
