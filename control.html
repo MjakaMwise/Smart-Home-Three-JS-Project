@@ -3,165 +3,137 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Control Mode</title>
+    <title>Smart Home: the remote</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&family=Instrument+Sans:wght@400..700&family=Martian+Mono:wght@400..600&display=swap">
+    <link rel="stylesheet" href="style.css">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        /* The remote has the colours of the room: marigold by day, ink when its light is out */
+        body {
+            min-height: 100vh;
+            padding: 20px 16px 48px;
+            background: var(--marigold);
+            color: var(--ink);
+            transition: background-color 0.5s, color 0.5s;
         }
 
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-            background: linear-gradient(135deg, #000000 0%, #764ba2 100%);
-            min-height: 100vh;
-            padding: 20px;
+        :root[data-night="true"] body {
+            background: var(--ink);
+            color: var(--paper);
         }
 
         .container {
-            max-width: 800px;
+            max-width: 560px;
             margin: 0 auto;
         }
 
         h1 {
-            color: white;
-            margin-bottom: 10px;
-            font-size: 32px;
-            text-align: center;
+            margin: 6px 0 10px;
+            font-family: var(--display);
+            font-size: clamp(3rem, 17vw, 5.5rem);
+            font-weight: 900;
+            font-stretch: 135%;
+            line-height: 0.86;
+            letter-spacing: -0.02em;
+            text-transform: uppercase;
+        }
+
+        :root[data-night="true"] h1 {
+            color: var(--marigold);
         }
 
         .subtitle {
-            color: rgba(255, 255, 255, 0.9);
-            margin-bottom: 30px;
-            font-size: 16px;
-            text-align: center;
+            margin-bottom: 22px;
+            font-size: 1.05rem;
         }
 
+        /* Stays in sight: what became of the last command */
         .status {
             position: sticky;
             top: 10px;
             z-index: 1;
-            margin-bottom: 20px;
+            margin-bottom: 22px;
             padding: 12px 16px;
-            border-radius: 12px;
-            background: #1c1c1c;
-            color: white;
+            border: 2px solid var(--ink);
+            border-radius: 14px;
+            background: var(--ink);
+            color: var(--paper);
+            font-family: var(--mono);
+            font-size: 0.78rem;
             line-height: 1.5;
-            text-align: center;
+        }
+
+        :root[data-night="true"] .status {
+            border-color: var(--marigold);
         }
 
         .item {
-            margin-bottom: 20px;
-            border: none;
+            margin-bottom: 14px;
+            padding: 12px 14px 14px;
         }
 
         .item legend {
-            color: white;
-            margin-bottom: 8px;
-            font-size: 18px;
+            float: left; /* inside the card, not on its edge */
+            width: 100%;
+            margin-bottom: 10px;
         }
 
+        /* One row for up to four choices, three in a row for more */
         .button-grid {
+            clear: both;
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-            gap: 5px;
+            grid-template-columns: repeat(var(--in-a-row), minmax(0, 1fr));
+            gap: 6px;
         }
 
         .control-btn {
-            appearance: button;
-  background-color: #ffffff;
-  background-image: none;
-  border: 1px solid #000;
-  border-radius: 4px;
-  box-shadow: #fff 4px 4px 0 0,#000 4px 4px 0 1px;
-  box-sizing: border-box;
-  color: #000000;
-  cursor: pointer;
-  display: inline-block;
-  font-family: ITCAvantGardeStd-Bk,Arial,sans-serif;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 20px;
-  margin: 0 5px 10px 0;
-  overflow: visible;
-  padding: 12px 10px;
-  text-align: center;
-  text-transform: none;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-  vertical-align: middle;
-  white-space: nowrap;
-        }
-
-        /* Not on a touch screen: there it would stay after a tap */
-        @media (hover: hover) {
-            .control-btn:hover:enabled {
-                transform: translateY(-3px);
-                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-                color: white;
-                background: #000000;
-            }
-        }
-
-        .control-btn:active {
-            transform: translateY(-1px);
-        }
-
-        .control-btn.triggered {
-            background: #2e7d32;
-            color: white;
-        }
-
-        .control-btn:disabled {
-            opacity: 0.5;
-            cursor: default;
+            min-height: 3rem;
+            padding: 0 0.4rem;
+            white-space: normal;
         }
 
         .no-buttons {
+            padding: 28px 18px;
             text-align: center;
-            color: white;
-            padding: 40px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 12px;
-            backdrop-filter: blur(10px);
         }
 
         .room {
-            margin-top: 30px;
-            color: white;
+            margin-top: 26px;
+            padding: 14px;
             line-height: 1.5;
         }
 
         .room input {
-            max-width: 100%;
-            margin: 8px 5px 8px 0;
-            padding: 11px;
-            border: 1px solid #000;
-            border-radius: 4px;
-            font-size: 16px;
+            width: 100%;
+            margin: 10px 0 8px;
         }
 
-        .room a {
-            color: white;
+        .room .control-btn {
+            width: 100%;
+        }
+
+        .room p {
+            margin-top: 14px;
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <h1>Control House</h1>
-        <p class="subtitle">Tap buttons to Control Items</p>
-        
+        <p class="label">Remote</p>
+        <h1>Smart home</h1>
+        <p class="subtitle">Tap a switch. The 3D room does it.</p>
+
         <p id="status" class="status" role="status" hidden></p>
 
         <div id="buttonGrid">
-            <div class="no-buttons">Loading buttons...<br>If they do not appear, check your internet connection and reload the page.</div>
+            <div class="no-buttons card">Loading buttons...<br>If they do not appear, check your internet connection and reload the page.</div>
         </div>
 
-        <form class="room">
+        <form class="room card">
             <label for="roomCode">Room code. It must be the same as in the address of the 3D room:</label><br>
             <input id="roomCode" name="room" pattern="[A-Za-z0-9\-]{4,40}" title="4 to 40 letters, digits or hyphens" autocapitalize="none" autocomplete="off" required>
-            <button class="control-btn">Change room</button>
+            <button class="control-btn pill">Change room</button>
             <p><a id="viewerLink" href="viewer.html">Open the 3D room on this device</a></p>
         </form>
     </div>
@@ -191,14 +163,17 @@
             buttonGrid.innerHTML = '';
             for (const [item, { title, commands }] of Object.entries(ITEMS)) {
                 const group = document.createElement('fieldset');
-                group.className = 'item';
+                group.className = 'item card';
                 const legend = document.createElement('legend');
+                legend.className = 'label';
                 legend.textContent = title;
                 const grid = document.createElement('div');
                 grid.className = 'button-grid';
+                const choices = Object.keys(commands).length;
+                grid.style.setProperty('--in-a-row', choices > 4 ? 3 : choices);
                 for (const [name, [label]] of Object.entries(commands)) {
                     const button = document.createElement('button');
-                    button.className = 'control-btn';
+                    button.className = 'control-btn pill';
                     button.textContent = label;
                     button.dataset.item = item;
                     button.dataset.name = name;
@@ -243,10 +218,13 @@
         function show() {
             status.hidden = false;
             status.textContent = statusText();
+            const setTo = (item) => home.commands?.[item]?.name || ITEMS[item].first;
+            // The page goes dark with the room
+            document.documentElement.dataset.night = String(connected && setTo('light') === 'night');
             for (const button of buttonGrid.querySelectorAll('button')) {
                 const { item, name } = button.dataset;
-                // Green: what the room is set to
-                const active = connected && name === (home.commands?.[item]?.name || ITEMS[item].first);
+                // Blue: what the room is set to
+                const active = connected && name === setTo(item);
                 button.classList.toggle('triggered', active);
                 button.setAttribute('aria-pressed', active);
                 button.disabled = !connected || refused;

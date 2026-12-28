@@ -1,0 +1,145 @@
+/* The look of both pages: the room's own three colours on white, with hard edges. */
+
+:root {
+  --marigold: #ffc400;
+  --ink: #15130f;
+  --blue: #2440ff;
+  --paper: #ffffff;
+
+  --display: "Anybody", "Arial Black", Impact, sans-serif;
+  --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Martian Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* What a card is made of. Night turns these over. */
+  --card: var(--paper);
+  --text: var(--ink);
+  --edge: var(--ink);
+  --shadow: var(--blue);
+}
+
+/* The room is set to night: the page round it goes dark as well */
+:root[data-night="true"] {
+  --card: var(--ink);
+  --text: var(--paper);
+  --edge: var(--paper);
+  --shadow: var(--marigold);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--body);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+
+:root[data-night="true"] :focus-visible {
+  outline-color: var(--marigold);
+}
+
+.card {
+  border: 2px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 6px 6px 0 var(--shadow);
+  transition:
+    background-color 0.5s,
+    color 0.5s,
+    border-color 0.5s,
+    box-shadow 0.5s;
+}
+
+/* Small capitals in the typewriter face: labels, buttons, the state of things */
+.label,
+.pill {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* A button. Pressed in, it shows what the room is set to. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s,
+    color 0.2s,
+    translate 0.15s;
+}
+
+.pill:active:enabled {
+  translate: 0 2px;
+}
+
+.pill[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #ffffff;
+}
+
+.pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Not on a touch screen: there it would stay after a tap */
+@media (hover: hover) {
+  .pill:hover:enabled:not([aria-pressed="true"]) {
+    background: var(--marigold);
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+}
+
+input {
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: 0 0.9rem;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: 500 1rem var(--mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01s !important;
+  }
+}

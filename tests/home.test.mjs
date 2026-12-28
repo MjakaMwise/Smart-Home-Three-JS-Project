@@ -22,7 +22,8 @@ async function openRoom(code) {
   await ready(page);
   return page;
 }
-const ready = page => page.waitForFunction(() => ['openCurtain1', 'openCurtain2', 'openCurtain3', 'fanOn', 'lampAOn'].every(name => window[name])
+// Every model has arrived, and the room has told the database that it is open
+const ready = page => page.waitForFunction(() => window.T && T.modelCount.loaded === T.modelCount.wanted
   && document.getElementById('loading').textContent === '' && /ready/.test(document.getElementById('state').textContent), null, { timeout: 90_000 });
 async function openControls(code) {
   const page = await visitor(browser, phone);
@@ -34,84 +35,162 @@ const tap = (page, item, name) => page.click(`[data-item=${item}][data-name=${na
 const says = (page, words) => page.waitForFunction(words => document.getElementById('status').textContent.includes(words), words, { timeout: 30_000 });
 const waitFor = (page, check, value) => page.waitForFunction(check, value, { timeout: 30_000 });
 
-const cameraAt = (page, position) => waitFor(page, ([x, y, z]) => {
-  const at = T.activeCamera.position;
-  return Math.hypot(at.x - x, at.y - y, at.z - z) < 0.5;
-}, position);
-const curtainAt = (page, name, x) => waitFor(page, ([name, x]) => Math.abs(T.objects[name].position.x - x) < 0.01, [name, x]);
-// Turns of the fan in one second, measured over two seconds
-const fanSpeed = page => page.evaluate(async () => {
-  const frame = () => new Promise(done => requestAnimationFrame(() => done([Date.now(), myFan.rotation.y])));
-  const [t0, r0] = await frame();
-  await new Promise(done => setTimeout(done, 2000));
-  const [t1, r1] = await frame();
-  return (r1 - r0) / (2 * Math.PI) / ((t1 - t0) / 1000);
-});
+// The camera has arrived: degrees round the room, and degrees above the floor
+const lookingFrom = (page, view) => waitFor(page, ([turned, height]) => {
+  const now = T.looking();
+  const off = Math.abs(((now.turned - turned) % 360 + 540) % 360 - 180);
+  return Math.abs(now.height - height) < 0.5 && (off < 0.5 || height > 89); // straight down, every side is the same
+}, view);
+// How far a curtain has got: 0 is open, 1 is drawn
+const curtainAt = (page, item, drawn) => waitFor(page, ([item, drawn]) => T.shown()[item] === drawn, [item, drawn]);
+const isNight = page => waitFor(page, () => T.shown().day === 0 && T.lights.ceiling.intensity === 0);
+const isDay = page => waitFor(page, () => T.shown().day === 1 && T.lights.ceiling.intensity > 0);
+const lampIs = (page, on) => waitFor(page, on => T.shown().lamp === on && (T.lights.lampA.spot.intensity > 0) === Boolean(on), on ? 1 : 0);
+const hidden = (page, wall) => page.evaluate(wall => T.objects[wall].children[0].material.opacity === 0, wall);
+// Turns of the fan in one second, measured over two seconds, once it has reached its speed
+const fanSpeed = async (page, wanted) => {
+  if (wanted !== undefined) await waitFor(page, wanted => T.shown().fan === wanted, wanted);
+  return page.evaluate(async () => {
+    const frame = () => new Promise(done => requestAnimationFrame(() => done([Date.now(), myFan.rotation.y])));
+    const [t0, r0] = await frame();
+    await new Promise(done => setTimeout(done, 2000));
+    const [t1, r1] = await frame();
+    return Math.abs(r1 - r0) / (2 * Math.PI) / ((t1 - t0) / 1000);
+  });
+};
 const about = (value, wanted) => assert.ok(Math.abs(value - wanted) < 0.25 * (wanted || 1), `${value} should be about ${wanted}`);
 
 test('Every button on the phone moves the right thing in the room', async () => {
   const [room, controls] = await Promise.all([openRoom(), openControls()]);
   assert.deepEqual(room.failed, [], 'every file of the page exists');
+  assert.deepEqual(await room.evaluate(() => T.modelCount.failed), []);
   await says(controls, 'open and listening');
-  const views = { front: [0, 32, 30], back: [0, 32, -30], left: [-30, 10, 0], right: [30, 32, 0], top: [0, 40, 0], start: [-25, 32, -1] };
-  for (const [name, position] of Object.entries(views)) {
+  assert.deepEqual(await room.evaluate(() => T.state()), { view: 'start', curtain1: 'open', curtain2: 'open', fan: 0, lamp: false, day: true },
+    'a new room is as commands.js says');
+  assert.deepEqual([await hidden(room, 'frontWall'), await hidden(room, 'rightWall'), await hidden(room, 'backWall'), await hidden(room, 'leftWall')],
+    [true, true, false, false], 'the two walls in front of the room are away');
+  const views = { front: [0, 24], back: [180, 24], left: [-90, 24], right: [90, 24], top: [0, 89.9], start: [40, 35] };
+  for (const [name, view] of Object.entries(views)) {
     await tap(controls, 'view', name);
-    await cameraAt(room, position);
+    await lookingFrom(room, view);
+    if (name === 'back') await waitFor(room, () => T.objects.backWall.children[0].material.opacity === 0 && T.objects.frontWall.children[0].material.opacity === 1);
   }
-  for (const [item, model, open, closed] of [['curtain1', 'myCurtain', 0, 5.6], ['curtain2', 'myCurtain2', -15.7, -10.7], ['curtain3', 'myCurtain3', 45, 53]]) {
-    await tap(controls, item, 'open');
-    await curtainAt(room, model, open);
+  for (const [item, model] of [['curtain1', 'myCurtain1'], ['curtain2', 'myCurtain2']]) {
+    const width = () => room.evaluate(model => T.objects[model].scale.x, model);
+    const open = await width();
     await tap(controls, item, 'close');
-    await curtainAt(room, model, closed);
+    await curtainAt(room, item, 1);
+    assert.ok(await width() > open * 2, 'drawn, the cloth is much wider');
+    await tap(controls, item, 'open');
+    await curtainAt(room, item, 0);
+    assert.equal(await width(), open);
   }
   await tap(controls, 'light', 'night');
-  await waitFor(room, () => T.lights.ambient.intensity === 0);
+  await isNight(room);
+  await waitFor(controls, () => document.documentElement.dataset.night === 'true'); // the remote goes dark with the room
   await tap(controls, 'light', 'day');
-  await waitFor(room, () => T.lights.ambient.intensity > 0);
+  await isDay(room);
   await tap(controls, 'lamp', 'on');
-  await waitFor(room, () => T.lights.lampA.spot.intensity > 0);
+  await lampIs(room, true);
   await tap(controls, 'lamp', 'off');
-  await waitFor(room, () => T.lights.lampA.spot.intensity === 0);
+  await lampIs(room, false);
   await says(controls, 'Done');
   assert.deepEqual([...room.problems, ...controls.problems], []);
 });
 
 test('The fan keeps its speed when On is pressed again', async () => {
   const [room, controls] = await Promise.all([openRoom(), openControls()]);
+  assert.equal(await fanSpeed(room), 0, 'a new room has a fan that stands still');
   for (let i = 0; i < 3; i++) {
     await tap(controls, 'fan', 'on');
     await says(controls, 'Done');
   }
-  await sleep(3000); // the fan starts slowly
-  about(await fanSpeed(room), 1);
+  about(await fanSpeed(room, 1), 1);
   for (const [name, speed] of [['fast', 2], ['slow', 0.5], ['off', 0], ['on', 1]]) {
     await tap(controls, 'fan', name);
     await says(controls, 'Done');
-    about(await fanSpeed(room), speed);
+    about(await fanSpeed(room, speed), speed);
   }
   await room.evaluate(() => setFanSpeed(2)); // as the README describes
-  about(await fanSpeed(room), 2);
+  about(await fanSpeed(room, 2), 2);
 });
 
 test('A curtain that changes direction ends where the last command says', async () => {
   const room = await openRoom();
-  await room.evaluate(async () => { openCurtain1(); await new Promise(done => setTimeout(done, 1500)); closeCurtain1(); });
-  await curtainAt(room, 'myCurtain', 5.6);
+  await room.evaluate(async () => { closeCurtain1(); await new Promise(done => setTimeout(done, 700)); openCurtain1(); });
+  await curtainAt(room, 'curtain1', 0);
   await sleep(500);
-  await curtainAt(room, 'myCurtain', 5.6);
+  await curtainAt(room, 'curtain1', 0);
 });
 
 test('After a reload the room is as it was left', async () => {
   const [room, controls] = await Promise.all([openRoom(), openControls()]);
-  for (const [item, name] of [['fan', 'off'], ['curtain1', 'open'], ['lamp', 'on'], ['light', 'night']]) {
+  for (const [item, name] of [['fan', 'fast'], ['curtain1', 'close'], ['lamp', 'on'], ['light', 'night']]) {
     await tap(controls, item, name);
     await says(controls, 'Done');
   }
   await room.reload();
   await ready(room);
-  await curtainAt(room, 'myCurtain', 0);
-  await waitFor(room, () => T.lights.ambient.intensity === 0 && T.lights.lampA.spot.intensity > 0);
-  assert.equal(await fanSpeed(room), 0);
+  await curtainAt(room, 'curtain1', 1);
+  await isNight(room);
+  await lampIs(room, true);
+  about(await fanSpeed(room, 2), 2);
+  assert.deepEqual(await room.evaluate(() => T.state()), { view: 'start', curtain1: 'close', curtain2: 'open', fan: 2, lamp: true, day: false });
+  assert.deepEqual(room.problems, []);
+});
+
+test('The switches on the page of the room work, and the phone hears of them', async () => {
+  const [room, controls] = await Promise.all([openRoom(), openControls()]);
+  const pressed = (page, selector) => page.getAttribute(selector, 'aria-pressed');
+  const onPhone = (item, name) => waitFor(controls, selector => document.querySelector(selector).getAttribute('aria-pressed') === 'true', `[data-item=${item}][data-name=${name}]`);
+  // The room tells the database what it has carried out, with the time of that very command
+  const told = async item => {
+    for (let tries = 0; tries < 100; tries++) {
+      const { data } = await db.owner('GET', '/rooms/demo');
+      const at = data?.commands?.[item]?.at;
+      if (at > 0 && data.viewer?.done?.[item] === at) return;
+      await sleep(100);
+    }
+    assert.fail(`the room did not tell the database that it carried out "${item}"`);
+  };
+
+  await room.click('[data-switch=curtains]');
+  assert.equal(await pressed(room, '[data-switch=curtains]'), 'true');
+  await curtainAt(room, 'curtain1', 1);
+  await curtainAt(room, 'curtain2', 1);
+  await onPhone('curtain1', 'close');
+  await onPhone('curtain2', 'close');
+  await told('curtain1');
+  await told('curtain2');
+
+  await room.click('[data-switch=fan]');
+  about(await fanSpeed(room, 1), 1);
+  await onPhone('fan', 'on');
+  await room.click('[data-switch=lamp]');
+  await lampIs(room, true);
+  await onPhone('lamp', 'on');
+  await room.click('[data-switch=night]');
+  await isNight(room);
+  await onPhone('light', 'night');
+  assert.equal(await room.evaluate(() => document.documentElement.dataset.night), 'true');
+
+  // The phone turns one of them back: the switch of the room follows
+  await tap(controls, 'curtain2', 'open');
+  await curtainAt(room, 'curtain2', 0);
+  assert.equal(await pressed(room, '[data-switch=curtains]'), 'false');
+  await room.click('[data-switch=night]');
+  await isDay(room);
+  await onPhone('light', 'day');
+  assert.deepEqual([...room.problems, ...controls.problems], []);
+});
+
+test('A room that the database refuses still obeys its own switches', async () => {
+  const room = await openRoom();
+  await db.closeAll();
+  await room.click('[data-switch=lamp]');
+  await lampIs(room, true);
+  await room.click('[data-switch=curtains]');
+  await curtainAt(room, 'curtain1', 1);
   assert.deepEqual(room.problems, []);
 });
 
@@ -135,10 +214,11 @@ test('The room never runs code from the database', async () => {
   });
   const room = await openRoom();
   await db.owner('PUT', '/trigger', { code, name: 'y', timestamp: Date.now() + 1000 });
-  await waitFor(room, () => T.lights.ambient.intensity === 0); // the one real command
+  await isNight(room); // the one real command
   await sleep(1000);
   assert.equal(await room.evaluate(() => window.hacked), undefined);
   assert.ok(await room.evaluate(() => Object.keys(T.objects).length > 5));
+  assert.deepEqual(await room.evaluate(() => { const { fan, lamp } = T.state(); return { fan, lamp }; }), { fan: 0, lamp: false });
   assert.deepEqual(room.problems, []);
 });
 
@@ -147,8 +227,8 @@ test('Rooms with different codes do not disturb each other', async () => {
   await tap(others, 'light', 'night');
   await says(others, 'No 3D room is open');
   await tap(controls, 'lamp', 'on');
-  await waitFor(mine, () => T.lights.lampA.spot.intensity > 0);
-  assert.ok(await mine.evaluate(() => T.lights.ambient.intensity > 0));
+  await lampIs(mine, true);
+  assert.equal(await mine.evaluate(() => T.state().day), true);
   const link = await mine.locator('#phoneLink').getAttribute('href');
   assert.equal(link, `${site.url}/control.html?room=mine-7x2q`);
 });
@@ -159,7 +239,7 @@ test('The phone says whether the room is open, and what became of a command', as
   await tap(controls, 'light', 'night');
   await says(controls, 'when it opens');
   const [first, second] = await Promise.all([openRoom('hall-1234'), openRoom('hall-1234')]);
-  await waitFor(first, () => T.lights.ambient.intensity === 0);
+  await isNight(first);
   await says(controls, 'Done');
   await first.context().close(); // one of two is closed: the room is still open
   await sleep(1500);
@@ -213,9 +293,20 @@ test('On a phone every button is in reach', async () => {
     const box = await button.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.height >= 40);
   }
-  await tap(controls, 'fan', 'off');
-  await controls.waitForFunction(() => { // green, although the finger was just there
+  await tap(controls, 'fan', 'on');
+  await controls.waitForFunction(() => { // blue, although the finger was just there
     const color = name => getComputedStyle(document.querySelector(`[data-item=fan][data-name=${name}]`)).backgroundColor;
-    return color('off') === 'rgb(46, 125, 50)' && color('on') === 'rgb(255, 255, 255)';
+    return color('on') === 'rgb(36, 64, 255)' && color('off') === 'rgb(255, 255, 255)';
   }, null, { timeout: 5000 });
+});
+
+test('The switches of the room fit on a phone held upright', async () => {
+  const room = await visitor(browser, { viewport: { width: 390, height: 700 }, hasTouch: true });
+  await room.goto(site.url + '/viewer.html');
+  await ready(room);
+  assert.equal(await room.evaluate(() => document.documentElement.scrollWidth), 390);
+  for (const button of await room.locator('[data-switch]').all()) {
+    const box = await button.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 700 && box.height >= 40);
+  }
 });
